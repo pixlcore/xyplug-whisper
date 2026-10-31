@@ -1,7 +1,7 @@
 <p align="center"><img src="https://raw.githubusercontent.com/pixlcore/xyplug-whisper/refs/heads/main/logo.png" height="128" alt="Whisper"/></p>
-<h1 align="center">Whisper Transcription Plugin</h1>
+<h1 align="center">Offline Whisper Transcription</h1>
 
-An [xyOps](https://xyops.io) Marketplace Event Plugin that transcribes audio files with [OpenAI Whisper](https://github.com/openai/whisper) via the local, offline [whisper.cpp](https://github.com/ggml-org/whisper.cpp) runtime.
+A [xyOps](https://xyops.io) Marketplace Event Plugin that transcribes audio files with [OpenAI Whisper](https://github.com/openai/whisper) via the local, offline [whisper.cpp](https://github.com/ggml-org/whisper.cpp) runtime.
 
 This Plugin is designed for workflows and event runs where a single audio file is passed in as job input. It launches a Docker container, runs `whisper-cli`, streams progress back into xyOps, and returns both structured transcript data and optional transcript files.
 
@@ -110,13 +110,13 @@ Example structured job output:
 
 ### 1. Download and build `whisper.cpp` locally
 
-If you want to run the wrapper directly on your machine instead of inside Docker, first download and build `whisper.cpp` from upstream:
+If you want to run the wrapper directly on your machine instead of inside Docker, first download and build the same `whisper.cpp` release used by the Docker image:
 
 ```sh
-curl -L https://github.com/ggml-org/whisper.cpp/archive/refs/heads/master.zip -o /tmp/whisper.cpp.zip
+curl -L https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.5.zip -o /tmp/whisper.cpp.zip
 unzip /tmp/whisper.cpp.zip -d /tmp
-cd /tmp/whisper.cpp-master
-cmake -B build -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
+cd /tmp/whisper.cpp-1.9.5
+cmake -B build -DWHISPER_BUILD_IS_DEV=OFF -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
 cmake --build build -j --config Release --target whisper-cli
 ./models/download-ggml-model.sh base ./models
 ```
@@ -126,10 +126,10 @@ cmake --build build -j --config Release --target whisper-cli
 From the repo root, point the wrapper at the local CLI and model:
 
 ```sh
-printf '%s\n' '{"xy":1,"cwd":"'"$PWD"'","params":{"model":"base","language":"auto","text":true,"srt":true},"input":{"files":[{"filename":"/tmp/whisper.cpp-master/samples/jfk.mp3"}]}}' | \
-WHISPER_CLI_PATH="/tmp/whisper.cpp-master/build/bin/whisper-cli" \
+printf '%s\n' '{"xy":1,"cwd":"'"$PWD"'","params":{"model":"base","language":"auto","text":true,"srt":true},"input":{"files":[{"filename":"/tmp/whisper.cpp-1.9.5/samples/jfk.mp3"}]}}' | \
+WHISPER_CLI_PATH="/tmp/whisper.cpp-1.9.5/build/bin/whisper-cli" \
 WHISPER_MODEL=base \
-WHISPER_MODEL_PATH="/tmp/whisper.cpp-master/models/ggml-base.bin" \
+WHISPER_MODEL_PATH="/tmp/whisper.cpp-1.9.5/models/ggml-base.bin" \
 node index.js
 ```
 
@@ -137,23 +137,25 @@ The wrapper writes any generated transcript files into `./output/` under the sel
 
 ### 3. Build a Docker image locally
 
-Example for the `base` model:
+The images use Node.js 24 on Debian Bookworm Slim and pin whisper.cpp to v1.9.5. To update whisper.cpp deliberately, change `WHISPER_CPP_VERSION` in the Dockerfile or pass it as a build argument. `WHISPER_CPP_ARCHIVE_URL` remains available for custom source archives.
+
+Example for `tiny`, the smallest model and a good choice for a quick smoke test:
 
 ```sh
-docker build --build-arg WHISPER_MODEL=base -t xyplug-whisper-base:test .
+docker build --pull --build-arg WHISPER_MODEL=tiny -t xyplug-whisper-tiny:test .
 ```
 
 Then do a direct wrapper smoke test inside the container by bypassing `xyrun`:
 
 ```sh
 mkdir -p /tmp/xyplug-whisper-test
-curl -L https://github.com/ggml-org/whisper.cpp/raw/master/samples/jfk.mp3 -o /tmp/xyplug-whisper-test/sample.mp3
+curl -L https://github.com/ggml-org/whisper.cpp/raw/v1.9.5/samples/jfk.mp3 -o /tmp/xyplug-whisper-test/sample.mp3
 
-printf '%s\n' '{"xy":1,"cwd":"/work","params":{"model":"base","language":"auto","text":true,"srt":true},"input":{"files":[{"filename":"sample.mp3"}]}}' | \
+printf '%s\n' '{"xy":1,"cwd":"/work","params":{"model":"tiny","language":"auto","text":true,"srt":true},"input":{"files":[{"filename":"sample.mp3"}]}}' | \
 docker run -i --rm \
   -v /tmp/xyplug-whisper-test:/work \
   --entrypoint node \
-  xyplug-whisper-base:test /app/index.js
+  xyplug-whisper-tiny:test /app/index.js
 ```
 
 For a full end-to-end xyOps run, keep the default container command so `xyrun` can handle the real job file downloads and uploads.

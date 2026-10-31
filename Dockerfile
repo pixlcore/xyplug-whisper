@@ -1,6 +1,9 @@
-ARG NODE_IMAGE=node:22-bookworm-slim
+ARG NODE_IMAGE=node:24-bookworm-slim
 ARG WHISPER_MODEL=base
-ARG WHISPER_CPP_ARCHIVE_URL=https://github.com/ggml-org/whisper.cpp/archive/refs/heads/master.zip
+
+# Pin the upstream release so cached builds and model variants use the same source.
+ARG WHISPER_CPP_VERSION=1.9.5
+ARG WHISPER_CPP_ARCHIVE_URL=https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v${WHISPER_CPP_VERSION}.zip
 
 FROM ${NODE_IMAGE} AS build
 
@@ -19,9 +22,9 @@ RUN apt-get update && \
 		unzip && \
 	rm -rf /var/lib/apt/lists/*
 
-RUN curl -L "${WHISPER_CPP_ARCHIVE_URL}" -o /tmp/whisper.cpp.zip && \
+RUN curl -fL "${WHISPER_CPP_ARCHIVE_URL}" -o /tmp/whisper.cpp.zip && \
 	unzip -q /tmp/whisper.cpp.zip -d /build && \
-	mv /build/whisper.cpp-master /build/whisper.cpp && \
+	mv /build/whisper.cpp-* /build/whisper.cpp && \
 	rm -f /tmp/whisper.cpp.zip
 
 WORKDIR /build/whisper.cpp
@@ -34,6 +37,7 @@ RUN if [ "$(dpkg --print-architecture)" = "arm64" ]; then \
 	fi && \
 	cmake -B build \
 		-DBUILD_SHARED_LIBS=OFF \
+		-DWHISPER_BUILD_IS_DEV=OFF \
 		-DWHISPER_BUILD_TESTS=OFF \
 		-DWHISPER_BUILD_SERVER=OFF \
 		${EXTRA_CMAKE_FLAGS} && \
